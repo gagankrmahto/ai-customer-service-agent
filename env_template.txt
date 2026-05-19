@@ -1,0 +1,17 @@
+# Model Provider Selection
+# Options: 'gemini' or 'gemma' (local)
+MODEL_PROVIDER=gemma
+
+# Google Gemini API Configuration (used when MODEL_PROVIDER=gemini)
+GEMINI_API_KEY=AIzaSyBv9-LqtmepE3YQ49rZ8NgzJa0SOj5wGBA
+GEMINI_MODEL=gemini-2.0-flash
+
+# Gemma Local LLM Configuration (used when MODEL_PROVIDER=gemma)
+# Make sure Ollama is installed and running: ollama serve
+# Pull the model first: ollama pull gemma3:27b
+GEMMA_MODEL=gemma3:27b
+OLLAMA_BASE_URL=http://localhost:11434
+
+# Server Configuration
+AGENT_HOST=0.0.0.0
+AGENT_PORT=8000
