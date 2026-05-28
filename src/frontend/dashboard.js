@@ -4,6 +4,7 @@ class AgentDashboard {
         this.apiBase = 'http://localhost:8000';
         this.sessionId = `dashboard_${Date.now()}`;
         this.conversationId = `conversation_${Date.now()}`;
+        this._ticketCreateInFlight = false;
         
         this.init();
     }
@@ -17,7 +18,6 @@ class AgentDashboard {
         // Load initial data
         setTimeout(() => {
             this.loadTickets();
-            this.searchKnowledgeBase('sample', 12);
         }, 1000);
     }
 
@@ -55,6 +55,20 @@ class AgentDashboard {
         // Submit handlers
         document.getElementById('ticketForm')?.addEventListener('submit', (e) => this.createTicket(e));
         document.getElementById('kbForm')?.addEventListener('submit', (e) => this.addKbArticle(e));
+
+        this._bindChatEnterKey('chatInput', () => this.sendMainChatMessage());
+        this._bindChatEnterKey('quickChatInput', () => this.sendQuickMessage());
+    }
+
+    _bindChatEnterKey(inputId, sendFn) {
+        const input = document.getElementById(inputId);
+        if (!input) return;
+
+        input.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' || e.shiftKey) return;
+            e.preventDefault();
+            sendFn.call(this);
+        });
     }
 
     async makeRequest(endpoint, options = {}) {
@@ -107,8 +121,9 @@ class AgentDashboard {
             const tickets = await this.makeRequest('/tickets');
             document.getElementById('openTicketsCount').textContent = tickets?.tickets?.length || 0;
 
-            // Count KB articles (approximate - search for common terms)
-            document.getElementById('kbArticlesCount').textContent = '12'; // Pre-loaded articles
+            const kb = await this.makeRequest('/kb?limit=1');
+            document.getElementById('kbArticlesCount').textContent =
+                kb?.total ?? kb?.articles?.length ?? 0;
         } catch (error) {
             console.error('Failed to update stats:', error);
         }
@@ -117,41 +132,17 @@ class AgentDashboard {
     async sendQuickMessage() {
         const input = document.getElementById('quickChatInput');
         const message = input.value.trim();
-        
         if (!message) return;
 
-        // Add user message to chat
         this.addMessage('quickChatMessages', 'user', message);
         input.value = '';
 
-        // Show typing indicator
-        this.showTypingIndicator('quickChatMessages');
-
-        try {
-            const response = await this.makeRequest('/message', {
-                method: 'POST',
-                body: JSON.stringify({
-                    customer_name: 'Dashboard User',
-                    customer_email: 'dashboard@test.com',
-                    text: message,
-                    session_id: this.sessionId
-                })
-            });
-
-            this.hideTypingIndicator('quickChatMessages');
-
-            if (response) {
-                this.addMessage('quickChatMessages', 'agent', response.reply);
-                
-                // Show execution trace if available
-                if (response.trace && response.trace.length > 0) {
-                    this.showExecutionTrace('quickChatMessages', response.trace);
-                }
-            }
-        } catch (error) {
-            this.hideTypingIndicator('quickChatMessages');
-            this.addMessage('quickChatMessages', 'agent', 'Sorry, I encountered an error processing your request.');
-        }
+        await this.streamChatMessage('quickChatInput', 'quickChatMessages', {
+            customer_name: 'Dashboard User',
+            customer_email: 'dashboard@test.com',
+            text: message,
+            session_id: this.sessionId,
+        });
     }
 
     async sendMainChatMessage() {
@@ -159,41 +150,211 @@ class AgentDashboard {
         const message = input.value.trim();
         const customerName = document.getElementById('customerName').value || 'Customer';
         const customerEmail = document.getElementById('customerEmail').value || 'customer@example.com';
-        
         if (!message) return;
 
-        // Add user message to chat
         this.addMessage('chatMessages', 'user', message);
         input.value = '';
 
-        // Show typing indicator
-        this.showTypingIndicator('chatMessages');
+        await this.streamChatMessage('chatInput', 'chatMessages', {
+            customer_name: customerName,
+            customer_email: customerEmail,
+            text: message,
+            session_id: this.conversationId,
+        });
+    }
+
+    setChatBusy(inputId, busy) {
+        const input = document.getElementById(inputId);
+        const chatInput = input?.closest('.chat-input');
+        if (input) input.disabled = busy;
+        if (chatInput) {
+            chatInput.classList.toggle('is-busy', busy);
+            chatInput.querySelectorAll('button').forEach((btn) => {
+                btn.disabled = busy;
+            });
+        }
+    }
+
+    showAgentStatus(containerId, message) {
+        const container = document.getElementById(containerId);
+        if (!container) return;
+
+        let bar = container.querySelector('.agent-status-bar');
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.className = 'agent-status-bar';
+            container.appendChild(bar);
+        }
+        bar.innerHTML = `<i class="fas fa-spinner fa-spin"></i><span>${this.escapeHtml(message)}</span>`;
+        container.scrollTop = container.scrollHeight;
+    }
+
+    hideAgentStatus(containerId) {
+        const container = document.getElementById(containerId);
+        container?.querySelector('.agent-status-bar')?.remove();
+    }
+
+    beginStreamingAgentMessage(containerId) {
+        const container = document.getElementById(containerId);
+        const messageDiv = document.createElement('div');
+        messageDiv.className = 'message agent is-streaming';
+
+        const contentDiv = document.createElement('div');
+        contentDiv.className = 'message-content';
+        contentDiv.dataset.streamText = '';
+
+        const timeDiv = document.createElement('div');
+        timeDiv.className = 'message-time';
+        timeDiv.textContent = 'Streaming…';
+        contentDiv.appendChild(timeDiv);
+
+        messageDiv.appendChild(contentDiv);
+        container.appendChild(messageDiv);
+        container.scrollTop = container.scrollHeight;
+
+        return contentDiv;
+    }
+
+    appendStreamToken(contentDiv, token) {
+        const timeDiv = contentDiv.querySelector('.message-time');
+        if (timeDiv) timeDiv.remove();
+
+        contentDiv.dataset.streamText = (contentDiv.dataset.streamText || '') + token;
+        const textNode = contentDiv.querySelector('.stream-text') || document.createElement('span');
+        textNode.className = 'stream-text';
+        textNode.textContent = contentDiv.dataset.streamText;
+        if (!textNode.parentElement) {
+            contentDiv.insertBefore(textNode, contentDiv.firstChild);
+        }
+
+        const timeDivNew = document.createElement('div');
+        timeDivNew.className = 'message-time';
+        timeDivNew.textContent = 'Streaming…';
+        contentDiv.appendChild(timeDivNew);
+
+        const container = contentDiv.closest('[id$="Messages"]');
+        if (container) container.scrollTop = container.scrollHeight;
+    }
+
+    finalizeStreamingAgentMessage(contentDiv, fullText) {
+        const containerId = contentDiv.closest('[id$="Messages"]')?.id;
+        const messageDiv = contentDiv.parentElement;
+        messageDiv?.classList.remove('is-streaming');
+
+        const time = new Date().toLocaleTimeString();
+        contentDiv.innerHTML = '';
+
+        if (window.markdownit && window.DOMPurify) {
+            try {
+                const md = window.markdownit();
+                contentDiv.innerHTML = DOMPurify.sanitize(md.render(fullText));
+            } catch (err) {
+                contentDiv.textContent = fullText;
+            }
+        } else {
+            contentDiv.textContent = fullText;
+        }
+
+        const timeDiv = document.createElement('div');
+        timeDiv.className = 'message-time';
+        timeDiv.textContent = time;
+        contentDiv.appendChild(timeDiv);
+
+        if (containerId) {
+            const container = document.getElementById(containerId);
+            if (container) container.scrollTop = container.scrollHeight;
+        }
+    }
+
+    async streamChatMessage(inputId, containerId, payload) {
+        this.setChatBusy(inputId, true);
+        let contentDiv = null;
+        let fullText = '';
 
         try {
-            const response = await this.makeRequest('/message', {
+            const response = await fetch(`${this.apiBase}/message/stream`, {
                 method: 'POST',
-                body: JSON.stringify({
-                    customer_name: customerName,
-                    customer_email: customerEmail,
-                    text: message,
-                    session_id: this.conversationId
-                })
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
             });
 
-            this.hideTypingIndicator('chatMessages');
+            if (!response.ok) {
+                const errBody = await response.text();
+                throw new Error(errBody || `HTTP ${response.status}`);
+            }
 
-            if (response) {
-                this.addMessage('chatMessages', 'agent', response.reply);
-                
-                // Show execution trace in chat
-                if (response.trace && response.trace.length > 0) {
-                    this.showExecutionTrace('chatMessages', response.trace);
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop() || '';
+
+                for (const line of lines) {
+                    if (!line.startsWith('data: ')) continue;
+
+                    let data;
+                    try {
+                        data = JSON.parse(line.slice(6));
+                    } catch (e) {
+                        continue;
+                    }
+
+                    if (data.event === 'status') {
+                        this.showAgentStatus(containerId, data.message);
+                    } else if (data.event === 'token') {
+                        this.hideAgentStatus(containerId);
+                        if (!contentDiv) {
+                            contentDiv = this.beginStreamingAgentMessage(containerId);
+                        }
+                        fullText += data.content || '';
+                        this.appendStreamToken(contentDiv, data.content || '');
+                    } else if (data.event === 'done') {
+                        fullText = data.reply || fullText;
+                        if (!contentDiv) {
+                            this.addMessage(containerId, 'agent', fullText);
+                        } else {
+                            this.finalizeStreamingAgentMessage(contentDiv, fullText);
+                        }
+                    } else if (data.event === 'error') {
+                        throw new Error(data.message || 'Stream failed');
+                    }
                 }
             }
+
+            if (!fullText && !contentDiv) {
+                this.addMessage(containerId, 'agent', 'No response received from the agent.');
+            }
         } catch (error) {
-            this.hideTypingIndicator('chatMessages');
-            this.addMessage('chatMessages', 'agent', 'Sorry, I encountered an error processing your request.');
+            console.error('Stream failed:', error);
+            this.hideAgentStatus(containerId);
+            if (contentDiv) {
+                contentDiv.parentElement?.remove();
+            }
+            this.addMessage(
+                containerId,
+                'agent',
+                `Sorry, something went wrong: ${error.message}`
+            );
+            this.showNotification(error.message, 'error');
+        } finally {
+            this.hideAgentStatus(containerId);
+            this.setChatBusy(inputId, false);
         }
+    }
+
+    escapeHtml(str) {
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
     addMessage(containerId, sender, message) {
@@ -278,47 +439,6 @@ class AgentDashboard {
         }
     }
 
-    showExecutionTrace(containerId, trace) {
-        const container = document.getElementById(containerId);
-        const traceDiv = document.createElement('div');
-        traceDiv.className = 'message agent trace-message';
-        // Escape helper
-        const escapeHtml = (str) => {
-            return String(str)
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;')
-                .replace(/'/g, '&#39;');
-        };
-
-        let traceHtml = '<div class="message-content"><strong>🔍 Execution Trace:</strong><br><br>';
-        trace.forEach((step, index) => {
-            const action = escapeHtml(step.action || 'unknown');
-            const reason = escapeHtml(step.reason || 'No reason provided');
-
-            traceHtml += `
-                <div style="margin-bottom: 10px; padding: 8px; background: rgba(102, 126, 234, 0.1); border-radius: 8px;">
-                    <strong>${index + 1}. ${action.toUpperCase()}</strong><br>
-                    <small>${reason}</small>
-                </div>
-            `;
-
-            if (step.result && typeof step.result === 'object') {
-                if (step.result.ticket_id) {
-                    traceHtml += `<small>📋 Created ticket #${escapeHtml(step.result.ticket_id)}</small><br>`;
-                } else if (Array.isArray(step.result)) {
-                    traceHtml += `<small>📚 Found ${escapeHtml(step.result.length)} knowledge entries</small><br>`;
-                }
-            }
-        });
-        traceHtml += '<div class="message-time">Trace details</div></div>';
-
-        traceDiv.innerHTML = traceHtml;
-        container.appendChild(traceDiv);
-        container.scrollTop = container.scrollHeight;
-    }
-
     async loadTickets() {
         try {
             const response = await this.makeRequest('/tickets');
@@ -330,14 +450,15 @@ class AgentDashboard {
             if (response.tickets && response.tickets.length > 0) {
                 response.tickets.forEach(ticket => {
                     const row = document.createElement('tr');
-                    const statusClass = ticket.status === 'open' ? 'badge-open' : 
-                                      ticket.status === 'closed' ? 'badge-closed' : 'badge-in-progress';
-                    
+                    const status = ticket.status || 'open';
+                    const statusClass = status === 'open' ? 'badge-open' :
+                                      status === 'closed' ? 'badge-closed' : 'badge-in-progress';
+
                     row.innerHTML = `
                         <td>#${ticket.id}</td>
-                        <td>${ticket.customer_name}</td>
-                        <td>${ticket.subject}</td>
-                        <td><span class="badge ${statusClass}">${ticket.status}</span></td>
+                        <td>${this.escapeHtml(ticket.customer_name)}</td>
+                        <td>${this.escapeHtml(ticket.subject)}</td>
+                        <td><span class="badge ${statusClass}">${this.escapeHtml(status)}</span></td>
                         <td>${new Date(ticket.created_at).toLocaleDateString()}</td>
                         <td>
                             <button class="btn" style="padding: 0.5rem; font-size: 0.8rem;" onclick="dashboard.updateTicketStatus(${ticket.id}, 'closed')">
@@ -359,7 +480,9 @@ class AgentDashboard {
 
     async createTicket(event) {
         event.preventDefault();
-        // Prevent double-submit: disable submit button while processing
+        if (this._ticketCreateInFlight) return;
+        this._ticketCreateInFlight = true;
+
         const submitButton = event?.target?.querySelector('button[type=submit]');
         if (submitButton) submitButton.disabled = true;
 
@@ -382,81 +505,113 @@ class AgentDashboard {
         } catch (error) {
             this.showNotification('Failed to create ticket', 'error');
         } finally {
+            this._ticketCreateInFlight = false;
             if (submitButton) submitButton.disabled = false;
         }
     }
 
     async makeTicketRequest(ticketData) {
+        const response = await this.makeRequest('/tickets', {
+            method: 'POST',
+            body: JSON.stringify({
+                customer_name: ticketData.customer_name,
+                customer_email: ticketData.customer_email,
+                subject: ticketData.subject,
+                body: ticketData.body,
+                force_new: true,
+            }),
+        });
+
+        if (response?.ticket_id) {
+            return response.ticket_id;
+        }
+
+        throw new Error('Failed to create ticket');
+    }
+
+    _escapeHtml(text) {
+        return String(text)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    _renderKbArticles(articles, heading) {
+        const container = document.getElementById('kbSearchResults');
+        if (!container) return;
+
+        if (!articles || articles.length === 0) {
+            container.innerHTML = '<p>No articles found. Try another search or add a new article.</p>';
+            return;
+        }
+
+        let html = `<h4>${this._escapeHtml(heading)} (${articles.length})</h4>`;
+        articles.forEach((article, index) => {
+            const content = article.content || '';
+            const preview =
+                content.length > 220 ? `${content.substring(0, 220)}…` : content;
+            const category = article.category
+                ? `<span style="font-size: 0.85rem; color: #667eea; margin-left: 0.5rem;">${this._escapeHtml(article.category)}</span>`
+                : '';
+
+            html += `
+                <div style="margin-bottom: 1rem; padding: 1rem; background: #f8f9fa; border-radius: 8px;">
+                    <strong>${index + 1}. ${this._escapeHtml(article.title)}</strong>${category}
+                    <p style="margin-top: 0.5rem; color: #666; white-space: pre-wrap;">${this._escapeHtml(preview)}</p>
+                </div>
+            `;
+        });
+        container.innerHTML = html;
+    }
+
+    async loadKnowledgeBaseArticles(limit = 50) {
+        const container = document.getElementById('kbSearchResults');
+        if (container) {
+            container.innerHTML = '<p><i class="fas fa-spinner fa-spin"></i> Loading articles…</p>';
+        }
+
         try {
-            // Use direct ticket creation endpoint
-            const response = await this.makeRequest('/tickets', {
-                method: 'POST',
-                body: JSON.stringify({
-                    customer_name: ticketData.customer_name,
-                    customer_email: ticketData.customer_email,
-                    subject: ticketData.subject,
-                    body: ticketData.body
-                })
-            });
-
-            if (response && response.ticket_id) {
-                return response.ticket_id;
-            }
-            
-            throw new Error('Failed to create ticket');
+            const response = await this.makeRequest(`/kb?limit=${limit}`);
+            this._renderKbArticles(response?.articles || [], 'All articles');
         } catch (error) {
-            console.error('Direct ticket creation failed, trying message fallback:', error);
-            
-            // Fallback to message-based ticket creation
-            const response = await this.makeRequest('/message', {
-                method: 'POST',
-                body: JSON.stringify({
-                    customer_name: ticketData.customer_name,
-                    customer_email: ticketData.customer_email,
-                    text: `Ticket Request: ${ticketData.subject}. Details: ${ticketData.body}`,
-                    session_id: this.sessionId
-                })
-            });
-
-            // Extract ticket ID from the response trace
-            if (response && response.trace) {
-                const ticketStep = response.trace.find(step => step.action === 'create_ticket');
-                if (ticketStep && ticketStep.result && ticketStep.result.ticket_id) {
-                    return ticketStep.result.ticket_id;
-                }
+            console.error('KB load failed:', error);
+            if (container) {
+                container.innerHTML = '<p>Error loading knowledge base articles.</p>';
             }
-
-            this.showNotification('Ticket was processed as a message. Please check tickets list.', 'info');
-            return null;
         }
     }
 
-    async searchKnowledgeBase(query = null, limit = 5) {
-        const searchQuery = query || document.getElementById('kbSearchInput').value;
-        if (!searchQuery) return;
+    async searchKnowledgeBase(query = null, limit = 50) {
+        const input = document.getElementById('kbSearchInput');
+        const searchQuery =
+            query !== null && query !== undefined ? query : input?.value ?? '';
+        const trimmed = String(searchQuery).trim();
+
+        const container = document.getElementById('kbSearchResults');
+        if (container) {
+            container.innerHTML = '<p><i class="fas fa-spinner fa-spin"></i> Searching…</p>';
+        }
 
         try {
-            const response = await this.makeRequest(`/kb/search?q=${encodeURIComponent(searchQuery)}&top_k=${limit}`);
-            
- const container = document.getElementById('kbSearchResults');
-            
-            if (response && response.results && response.results.length > 0) {
-                let html = '<h4>Search Results:</h4>';
-                response.results.forEach((result, index) => {
-                    html += `
-                        <div style="margin-bottom: 1rem; padding: 1rem; background: #f8f9fa; border-radius: 8px;">
-                            <strong>${index + 1}. ${result.title}</strong><br>
-                            <p style="margin-top: 0.5rem; color: #666;">${result.content.substring(0, 200)}...</p>
-                        </div>
-                    `;
-                });
-                container.innerHTML = html;
-            } else {
-                container.innerHTML = '<p>No results found for your search.</p>';
+            if (!trimmed) {
+                await this.loadKnowledgeBaseArticles(limit);
+                return;
             }
+
+            const response = await this.makeRequest(
+                `/kb/search?q=${encodeURIComponent(trimmed)}&top_k=${limit}`
+            );
+            this._renderKbArticles(
+                response?.results || [],
+                `Results for “${trimmed}”`
+            );
         } catch (error) {
             console.error('KB search failed:', error);
-            document.getElementById('kbSearchResults').innerHTML = '<p>Error searching knowledge base.</p>';
+            if (container) {
+                container.innerHTML = '<p>Error searching knowledge base.</p>';
+            }
         }
     }
 
@@ -589,7 +744,7 @@ class AgentDashboard {
                 this.loadTickets();
                 break;
             case 'knowledge':
-                this.searchKnowledgeBase('policy', 5);
+                this.loadKnowledgeBaseArticles(50);
                 break;
             case 'analytics':
                 this.checkAgentHealth();
@@ -599,12 +754,21 @@ class AgentDashboard {
 
     async updateTicketStatus(ticketId, newStatus) {
         try {
-            // This would require implementing this endpoint in the FastAPI app
-            this.showNotification(`Ticket status update not implemented yet. Use direct database access for now.`, 'info');
-            
-            // For now, just reload tickets
-            this.loadTickets();
+            const response = await this.makeRequest(`/tickets/${ticketId}`, {
+                method: 'PUT',
+                body: JSON.stringify({ status: newStatus }),
+            });
+
+            if (response?.updated) {
+                this.showNotification(
+                    `Ticket #${ticketId} marked as ${newStatus}.`,
+                    'success'
+                );
+                await this.loadTickets();
+                await this.updateStats();
+            }
         } catch (error) {
+            console.error('Failed to update ticket status:', error);
             this.showNotification('Failed to update ticket status', 'error');
         }
     }
@@ -628,7 +792,8 @@ class AgentDashboard {
             if (response && response.status === 'added') {
                 this.showNotification(`KB article "${formData.title}" added successfully!`, 'success');
                 document.getElementById('kbForm').reset();
-                this.searchKnowledgeBase('', 5); // Refresh search results
+                await this.loadKnowledgeBaseArticles(50);
+                await this.updateStats();
             } else {
                 this.showNotification('Failed to add KB article', 'error');
             }
@@ -669,6 +834,12 @@ function loadTickets() {
 
 function searchKnowledgeBase() {
     dashboard.searchKnowledgeBase();
+}
+
+function loadAllKbArticles() {
+    const input = document.getElementById('kbSearchInput');
+    if (input) input.value = '';
+    dashboard.loadKnowledgeBaseArticles(50);
 }
 
 function testAgentExecution() {

@@ -1,16 +1,17 @@
 import os
+import json
 import uvicorn
 from datetime import datetime
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import HTMLResponse, FileResponse, StreamingResponse, RedirectResponse
 from pydantic import BaseModel, Field, EmailStr, field_validator
 from typing import Optional, List, Dict, Any
 import logging
 from contextlib import asynccontextmanager
 
-from agent import handle_user_message
+from agent import handle_user_message, handle_user_message_stream
 from tools.tickets import create_ticket, update_ticket_status
 from tools.kb import add_kb_entry
 
@@ -111,20 +112,18 @@ class HealthCheck(BaseModel):
     status: str = "healthy"
     message: str = "Customer Service Agent is running"
 
-@app.get("/", response_model=HealthCheck)
-async def root():
-    """Root endpoint with health check."""
-    return HealthCheck()
+def _dashboard_index_path() -> str:
+    return os.path.join(os.path.dirname(__file__), "frontend", "index.html")
 
-@app.get("/dashboard", response_class=HTMLResponse)
-async def dashboard():
-    """Serve the dashboard interface."""
+
+@app.get("/", response_class=HTMLResponse)
+async def dashboard_home():
+    """Serve the dashboard as the application homepage."""
     try:
-        frontend_index = os.path.join(os.path.dirname(__file__), "frontend", "index.html")
+        frontend_index = _dashboard_index_path()
         if os.path.exists(frontend_index):
             return FileResponse(frontend_index)
-        else:
-            return HTMLResponse("""
+        return HTMLResponse("""
                 <html>
                     <head><title>Dashboard Not Available</title></head>
                     <body>
@@ -137,6 +136,12 @@ async def dashboard():
     except Exception as e:
         logger.error(f"Failed to serve dashboard: {e}")
         raise HTTPException(status_code=500, detail="Dashboard unavailable")
+
+
+@app.get("/dashboard")
+async def dashboard_alias():
+    """Backward-compatible alias for the dashboard homepage."""
+    return RedirectResponse(url="/", status_code=307)
 
 @app.get("/favicon.ico")
 async def favicon():
@@ -208,12 +213,58 @@ async def message_endpoint(msg: MessageIn):
             detail=f"Failed to process message: {str(e)}"
         )
 
+
+@app.post("/message/stream")
+async def message_stream_endpoint(msg: MessageIn):
+    """Stream agent progress and reply tokens via Server-Sent Events."""
+    metadata = {
+        "customer_name": msg.customer_name,
+        "customer_email": str(msg.customer_email) if msg.customer_email else None,
+        "session_id": msg.session_id,
+        "timestamp": str(datetime.now()),
+    }
+
+    def event_generator():
+        try:
+            logger.info(f"Streaming message from {msg.customer_name or 'anonymous'}")
+            for item in handle_user_message_stream(msg.text, metadata):
+                yield f"data: {json.dumps(item)}\n\n"
+        except Exception as e:
+            logger.error(f"Stream error: {e}")
+            yield f"data: {json.dumps({'event': 'error', 'message': str(e)})}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@app.get("/kb")
+async def list_knowledge_base(limit: int = 100):
+    """List knowledge base articles (browse all)."""
+    try:
+        from tools.kb import count_kb_entries, list_kb_entries
+
+        cap = min(limit, 100)
+        articles = list_kb_entries(limit=cap)
+        return {"articles": articles, "total": count_kb_entries()}
+    except Exception as e:
+        logger.error(f"KB list error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @app.get("/kb/search")
 async def search_knowledge_base(q: str = "", top_k: int = 5):
-    """Search the knowledge base directly."""
+    """Search the knowledge base directly. Empty query returns all articles (up to top_k)."""
     try:
         from tools.kb import search_kb
-        results = search_kb(q, top_k=min(top_k, 20))  # Cap at 20 for performance
+
+        results = search_kb(q, top_k=min(top_k, 100))
         return {"query": q, "results": results}
     except Exception as e:
         logger.error(f"KB search error: {e}")
@@ -238,7 +289,8 @@ async def create_ticket_endpoint(ticket: dict):
             customer_name=ticket.get("customer_name", "Unknown"),
             customer_email=ticket.get("customer_email", ""),
             subject=ticket.get("subject", "No Subject"),
-            body=ticket.get("body", "")
+            body=ticket.get("body", ""),
+            force_new=bool(ticket.get("force_new", True)),
         )
         if ticket_id:
             return {"ticket_id": ticket_id, "status": "created"}

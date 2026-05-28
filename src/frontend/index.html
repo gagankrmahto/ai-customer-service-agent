@@ -233,6 +233,36 @@
             border-color: #667eea;
         }
 
+        .chat-input.is-busy input,
+        .chat-input.is-busy button {
+            opacity: 0.65;
+            cursor: not-allowed;
+        }
+
+        .agent-status-bar {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 0.75rem;
+            margin: 0.5rem 0;
+            font-size: 0.9rem;
+            color: #555;
+            background: #f0f4ff;
+            border-radius: 10px;
+            border-left: 3px solid #667eea;
+        }
+
+        .message.agent.is-streaming .message-content::after {
+            content: "▋";
+            animation: blink-cursor 1s step-end infinite;
+            margin-left: 2px;
+            color: #667eea;
+        }
+
+        @keyframes blink-cursor {
+            50% { opacity: 0; }
+        }
+
         .btn {
             padding: 1rem 2rem;
             border: none;
@@ -246,6 +276,12 @@
             gap: 0.5rem;
         }
 
+        .btn-primary:disabled {
+            opacity: 0.65;
+            cursor: not-allowed;
+            transform: none;
+        }
+
         .btn-primary {
             background: linear-gradient(135deg, #667eea, #764ba2);
             color: white;
@@ -254,6 +290,15 @@
         .btn-primary:hover {
             transform: translateY(-2px);
             box-shadow: 0 10px 25px rgba(102, 126, 234, 0.3);
+        }
+
+        .btn-secondary {
+            background: #e9ecef;
+            color: #495057;
+        }
+
+        .btn-secondary:hover {
+            background: #dee2e6;
         }
 
         /* Forms */
@@ -415,8 +460,8 @@
                                 </div>
                             </div>
                             <div class="chat-input">
-                                <input type="text" id="quickChatInput" placeholder="Type your message...">
-                                <button class="btn btn-primary" onclick="sendQuickMessage()">
+                                <input type="text" id="quickChatInput" placeholder="Type your message..." autocomplete="off">
+                                <button type="button" class="btn btn-primary" onclick="sendQuickMessage()">
                                     <i class="fas fa-paper-plane"></i> Send
                                 </button>
                             </div>
@@ -507,11 +552,11 @@
                             </div>
                         </div>
                         <div class="chat-input">
-                            <input type="text" id="chatInput" placeholder="Type your message here..." onkeypress="if(event.key==='Enter') sendMessage()">
-                            <button class="btn btn-primary" onclick="sendMessage()">
+                            <input type="text" id="chatInput" placeholder="Type your message here..." autocomplete="off">
+                            <button type="button" class="btn btn-primary" onclick="sendMessage()">
                                 <i class="fas fa-paper-plane"></i> Send Message
                             </button>
-                        </form>
+                        </div>
                     </div>
                 </div>
             </section>
@@ -614,11 +659,16 @@
                         </div>
                         
                         <div class="form-group">
-                            <input type="text" class="form-input" id="kbSearchInput" placeholder="Search knowledge base..." onkeypress="if(event.key==='Enter') searchKnowledgeBase()">
+                            <input type="text" class="form-input" id="kbSearchInput" placeholder="Search by keyword (e.g. support, RHEL)…" onkeypress="if(event.key==='Enter') searchKnowledgeBase()">
                         </div>
-                        <button class="btn btn-primary" onclick="searchKnowledgeBase()">
-                            <i class="fas fa-search"></i> Search
-                        </button>
+                        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                            <button type="button" class="btn btn-primary" onclick="searchKnowledgeBase()">
+                                <i class="fas fa-search"></i> Search
+                            </button>
+                            <button type="button" class="btn btn-secondary" onclick="loadAllKbArticles()">
+                                <i class="fas fa-list"></i> Show all
+                            </button>
+                        </div>
                         
                         <div id="kbSearchResults" class="mt-2"></div>
                     </div>
@@ -700,7 +750,7 @@
                         
                         <div class="form-group">
                             <label class="form-label">Test Message</label>
-                            <textarea class="form-textarea" id="testMessage" placeholder="Enter a test message to analyze execution trace...">What is your return policy?</textarea>
+                            <textarea class="form-textarea" id="testMessage" placeholder="Enter a test message to analyze execution trace...">What is your support policy?</textarea>
                         </div>
                         <button class="btn btn-primary" onclick="testAgentExecution()">
                             <i class="fas fa-play"></i> Test Execution

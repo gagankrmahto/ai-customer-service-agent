@@ -55,27 +55,49 @@ def check_environment():
     print_success("Environment check passed")
     return True
 
-def validate_api_key():
-    """Validate that API key is set."""
+def validate_model_config():
+    """Validate model endpoint or legacy API configuration."""
     try:
         from dotenv import load_dotenv
         load_dotenv()
-        
+
+        model_api = (os.getenv("MODEL_API") or "").strip()
+        model_id = (os.getenv("MODEL_ID") or "").strip()
+        user_key = (os.getenv("USER_KEY") or "").strip()
+        provider = (os.getenv("MODEL_PROVIDER") or "").lower()
+
+        placeholders = {
+            "<your-model-endpoint>",
+            "<your-model-id>",
+            "<your-user-key>",
+        }
+
+        if model_api and model_id and user_key:
+            if model_api in placeholders or model_id in placeholders or user_key in placeholders:
+                print_error("Replace placeholder values for MODEL_API, MODEL_ID, and USER_KEY in .env")
+                return False
+            print_success(f"Custom model configured: {model_id} @ {model_api}")
+            return True
+
+        if provider == "gemma":
+            print_success("Using local Gemma provider (Ollama)")
+            return True
+
         api_key = os.getenv("GEMINI_API_KEY")
-        
         if not api_key:
-            print_error("GEMINI_API_KEY not found in .env file!")
-            print_info("Please set your Google Gemini API key in the .env file")
+            print_error("Model configuration not found in .env file!")
+            print_info("Set MODEL_API, MODEL_ID, and USER_KEY for a custom endpoint")
+            print_info("Or set GEMINI_API_KEY with MODEL_PROVIDER=gemini")
             return False
-        
+
         if api_key == "your_gemini_api_key_here":
             print_error("Please replace 'your_gemini_api_key_here' with your actual API key!")
             print_info("Visit https://aistudio.google.com/ to get your API key")
             return False
-        
-        print_success(f"API key found (length: {len(api_key)} characters)")
+
+        print_success(f"Gemini API key found (length: {len(api_key)} characters)")
         return True
-        
+
     except ImportError:
         print_error("python-dotenv not installed!")
         print_info("Please run: python setup.py")
@@ -91,7 +113,7 @@ def start_server(host="0.0.0.0", port=8000, debug=False):
     if not check_environment():
         return 1
     
-    if not validate_api_key():
+    if not validate_model_config():
         return 1
     
     # Database check
@@ -113,6 +135,7 @@ def start_server(host="0.0.0.0", port=8000, debug=False):
     print("\n🚀 Server starting...")
     print("📍 Press Ctrl+C to stop the server")
     print(f"📍 API Documentation: http://{host}:{port}/docs")
+    print(f"📍 Dashboard: http://{host}:{port}/")
     print(f"📍 Health Check: http://{host}:{port}/health")
     print("\n" + "="*60)
     
@@ -167,17 +190,25 @@ def show_status():
     print(f"Environment File: {'✅' if env_exists else '❌'}")
     print(f"Database: {'✅' if db_exists else '❌'}")
     
-    # API key status
+    # Model configuration status
     try:
         from dotenv import load_dotenv
         load_dotenv()
-        api_key = os.getenv("GEMINI_API_KEY", "Not set")
-        if api_key and api_key != "your_gemini_api_key_here":
-            print(f"API Key: {'✅ Set (' + str(len(api_key)) + ' chars)'}")
+        model_api = os.getenv("MODEL_API", "")
+        model_id = os.getenv("MODEL_ID", "")
+        user_key = os.getenv("USER_KEY", "")
+        if model_api and model_id and user_key:
+            print(f"Model Endpoint: ✅ {model_api}")
+            print(f"Model ID: ✅ {model_id}")
+            print(f"User Key: ✅ Set ({len(user_key)} chars)")
         else:
-            print("API Key: ❌ Not configured")
-    except:
-        print("API Key: ❌ Cannot check")
+            api_key = os.getenv("GEMINI_API_KEY", "Not set")
+            if api_key and api_key != "your_gemini_api_key_here":
+                print(f"Gemini API Key: ✅ Set ({len(api_key)} chars)")
+            else:
+                print("Model Config: ❌ Not configured (set MODEL_API/MODEL_ID/USER_KEY)")
+    except Exception:
+        print("Model Config: ❌ Cannot check")
     
     print("\n📋 Available Commands:")
     print("• python run_agent.py start    - Start the server")

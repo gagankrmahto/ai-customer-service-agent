@@ -138,6 +138,7 @@ def show_help():
     
     print("\n🌐 After Starting:")
     print("   • Main API: http://localhost:8000/docs")
+    print("   • Dashboard: http://localhost:8000/")
     print("   • Health Check: http://localhost:8000/health")
     print("   • Message Endpoint: POST /message")
     

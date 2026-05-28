@@ -122,11 +122,11 @@ def setup_environment_file():
         shutil.copy(env_template, env_file)
         print("📄 Created .env file from template")
         
-        print("\n🔑 IMPORTANT: You need to set your Google Gemini API key!")
-        print("1. Visit https://aistudio.google.com/")
-        print("2. Create an API key")
-        print("3. Edit the .env file and replace 'your_gemini_api_key_here'")
-        print(f"4. Location: {env_file.absolute()}")
+        print("\n🔑 IMPORTANT: Configure your model endpoint in .env:")
+        print("   MODEL_API=<your-model-endpoint>")
+        print("   MODEL_ID=<your-model-id>")
+        print("   USER_KEY=<your-user-key>")
+        print(f"   Location: {env_file.absolute()}")
         
         return True
     except Exception as e:

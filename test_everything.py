@@ -269,7 +269,7 @@ class AgentTester:
         if passed == total:
             print(f"\n🎉 ALL TESTS PASSED! Your Customer Service Agent is fully working! 🚀")
             print(f"\n🌐 Access Points:")
-            print(f"   Dashboard: {self.base_url}/dashboard")
+            print(f"   Dashboard: {self.base_url}/")
             print(f"   API Docs:  {self.base_url}/docs")
             print(f"   Health:    {self.base_url}/health")
             return True

@@ -1,13 +1,18 @@
 agent:
   name: "CustomerServiceAgent"
-  model: "gemini-2.5-flash"
   thinking_budget: 0
-  provider: "gemini"  # Options: 'gemini' or 'gemma' (local)
-  
+  provider: "custom"  # Options: 'custom', 'gemini', or 'gemma'
+
+# Custom model endpoint (set via environment variables)
+model:
+  api: "<your-model-endpoint>"   # MODEL_API
+  id: "<your-model-id>"          # MODEL_ID
+  user_key: "<your-user-key>"    # USER_KEY
+
 # Gemma local LLM settings (used when provider: "gemma")
 gemma:
-  model: "gemma3:27b"  # Ollama model name (27b variant recommended for best quality)
-  base_url: "http://localhost:11434"  # Ollama server URL
+  model: "gemma3:27b"
+  base_url: "http://localhost:11434"
 server:
   host: "0.0.0.0"
   port: 8000
