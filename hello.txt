@@ -1,0 +1,12 @@
+Node Name      CPU Capacity  CPU Allocatable CPU Reserved Memory Capacity Memory Alloc  Memory Reserved
+gvecsl7520its  128           127.5           0.5          1007.0 GiB      980.0 GiB     27.0 GiB       
+gvecsl7521its  128           127.5           0.5          1007.0 GiB      980.0 GiB     27.0 GiB       
+gvecsl7526its  8             7.5             0.5          47.0 GiB        45.9 GiB      1.1 GiB        
+gvecsl7527its  8             7.5             0.5          47.0 GiB        45.9 GiB      1.1 GiB        
+gvecsl7528its  8             7.5             0.5          47.0 GiB        45.9 GiB      1.1 GiB        
+gvecsl7529its  32            31.5            0.5          117.9 GiB       108.8 GiB     9.1 GiB        
+gvecsl7530its  32            31.5            0.5          117.9 GiB       108.8 GiB     9.1 GiB        
+gvecsl7531its  32            31.5            0.5          117.9 GiB       108.8 GiB     9.1 GiB      
+gvecsl7532its  32            31.5            0.5          117.9 GiB       108.8 GiB     9.1 GiB        
+gvecsl7533its  128           127.5           0.5          1007.3 GiB      980.3 GiB     27.0 GiB  
+gvecsl7534its  128           127.5           0.5          1007.1 GiB      980.0 GiB     27.1 GiB  
